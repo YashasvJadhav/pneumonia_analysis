@@ -1,7 +1,14 @@
 import os
+import logging
+
 # Ensure oneDNN memory scratch buffers are disabled before any TensorFlow blueprints load
 os.environ["TF_ENABLE_ONEDNN_OPTS"] = "0"
 os.environ["TF_CPP_MIN_LOG_LEVEL"] = "2"
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s"
+)
 
 from flask import Flask, jsonify
 from flask_cors import CORS

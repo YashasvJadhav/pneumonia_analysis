@@ -9,7 +9,7 @@ from routes.auth import token_required
 
 from database import db
 from models import Upload
-from services.prediction_service import predict_xray, generate_gradcam
+from services.prediction_service import predict_xray, generate_gradcam, is_gradcam_enabled
 
 upload_bp = Blueprint("upload", __name__)
 
@@ -125,17 +125,22 @@ def upload_xray():
             }
         }), 201
 
-    # 1. Save the uploaded X-ray
+    # 1. Save the uploaded X-ray to disk
     image.save(image_path)
+    # Explicitly release the in-memory uploaded file reference
+    del image
 
     try:
         # 2. Run DenseNet121 prediction
         result = predict_xray(image_path)
 
-        # Generate Grad-CAM Heatmap
-        heatmap_filename = f"gradcam_{unique_filename}"
-        heatmap_save_path = os.path.join(upload_folder, heatmap_filename)
-        gradcam_success = generate_gradcam(image_path, heatmap_save_path)
+        # Generate Grad-CAM Heatmap only if explicitly enabled
+        heatmap_save_path = None
+        gradcam_success = False
+        if is_gradcam_enabled():
+            heatmap_filename = f"gradcam_{unique_filename}"
+            heatmap_save_path = os.path.join(upload_folder, heatmap_filename)
+            gradcam_success = generate_gradcam(image_path, heatmap_save_path)
 
         # 3. Create database record with prediction and heatmap
         new_upload = Upload(
@@ -153,7 +158,6 @@ def upload_xray():
         db.session.commit()
 
         # 5. Return result to React
-        gc.collect()
         return jsonify({
             "success": True,
             "message": "X-Ray analyzed successfully",
@@ -171,8 +175,6 @@ def upload_xray():
     except Exception as error:
 
         db.session.rollback()
-        gc.collect()
-
         print("Prediction error:", error)
 
         return jsonify({
@@ -180,6 +182,8 @@ def upload_xray():
             "message": "X-Ray prediction failed",
             "error": str(error)
         }), 500
+    finally:
+        gc.collect()
 
 
 @upload_bp.route("/api/uploads/<filename>", methods=["GET"])
